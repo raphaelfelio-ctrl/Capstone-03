@@ -55,6 +55,9 @@ DATABASE_PATH = os.getenv("DATABASE_PATH", "./vteki.db")
 ORG_NAME = os.getenv("ORG_NAME", "BCA").strip() or "BCA"
 ASSISTANT_NAME = os.getenv("ASSISTANT_NAME", "Asisten AI V-TEKI").strip() or "Asisten AI V-TEKI"
 
+# Bot tele
+TELEGRAM_BOT_TOKEN = os.getenv("TELEGRAM_BOT_TOKEN", "").strip()
+
 # --- Knowledge base ---------------------------------------------------------
 _kdir = os.getenv("KNOWLEDGE_DIR", "../knowledge").strip()
 KNOWLEDGE_DIR = (BACKEND_DIR / _kdir).resolve() if not Path(_kdir).is_absolute() else Path(_kdir)
