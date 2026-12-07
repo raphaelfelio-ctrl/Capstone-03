@@ -94,7 +94,7 @@ Menambah/mengganti knowledge: login Admin → **Basis Pengetahuan** → seret fi
 - Untuk produksi: HTTPS, rate limiting, ganti akun demo, amankan `TELEGRAM_BOT_TOKEN`, dan gunakan paket berbayar/penyedia lain.
 
 ## Perubahan
-- Penambahan kanal **Bot Telegram** (`backend/app/telegram_bot.py` & `run_telegram.bat`) dengan sinkronisasi dua arah ke database SQLite (`telegram_bridge`), quick reply keyboard, perintah `/start`, `/baru`, `/status`, `/otp`, `/verifikasi`, serta *human handover* real-time dengan Web Ops Dashboard.
+- Penambahan kanal **Bot Telegram** (`backend/app/telegram_bot.py` & `run_telegram.bat`) dengan sinkronisasi dua arah ke database (`telegram_bridge`), quick reply keyboard, perintah `/start`, `/baru`, `/status`, `/otp`, `/verifikasi`, serta *human handover* real-time dengan Web Ops Dashboard.
 - Knowledge dari file (`.md`/`.txt`/`.pdf`/`.docx`), dipecah per bagian, dengan versi, pratinjau, dan uji pencarian.
 - Pencarian BM25 + stemmer bahasa Indonesia; jawaban wajib bersumber, jika tidak → diteruskan ke agen.
 - Guardrail anti-manipulasi: peringatan ke customer, eskalasi langsung ke admin, penguncian AI, batas 3 peringatan.

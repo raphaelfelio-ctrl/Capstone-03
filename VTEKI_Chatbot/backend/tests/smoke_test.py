@@ -2,7 +2,7 @@
 
 Jalankan dari folder backend:
     python -m tests.smoke_test
-Database uji dibuat sementara dan dihapus setelah selesai; vteki.db Anda tidak tersentuh.
+Database uji memakai schema PostgreSQL sementara yang dihapus setelah selesai (lihat tests/_pg.py).
 """
 import os
 import re
@@ -10,8 +10,9 @@ import sys
 import tempfile
 from pathlib import Path
 
+from tests import _pg  # noqa: E402,F401  (schema PostgreSQL sementara)
+
 tmp = tempfile.mkdtemp()
-os.environ["DATABASE_PATH"] = str(Path(tmp) / "test.db")
 os.environ["GEMINI_API_KEY"] = "dummy-key-untuk-uji"
 os.environ["LLM_CLASSIFIER"] = "true"
 os.environ["RATE_CHAT_PER_MIN"] = "1000"

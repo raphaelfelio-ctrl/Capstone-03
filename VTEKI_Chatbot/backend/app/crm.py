@@ -509,15 +509,16 @@ def build_handoff(
     }
 
     cur = c.execute(
-        "INSERT INTO handoffs(case_id,ticket_id,reason,package,created_at) VALUES(?,?,?,?,?)",
+        "INSERT INTO handoffs(case_id,ticket_id,reason,package,created_at) VALUES(?,?,?,?,?) RETURNING id",
         (case_id, package["ticket_id"], reason, "{}", ts(now())),
     )
-    package["handoff_id"] = f"HO-{cur.lastrowid}"
+    handoff_id = cur.fetchone()["id"]
+    package["handoff_id"] = f"HO-{handoff_id}"
 
     assert list(package) == HANDOFF_FIELDS and len(package) == 17
     c.execute(
         "UPDATE handoffs SET package=? WHERE id=?",
-        (json.dumps(package, ensure_ascii=False), cur.lastrowid),
+        (json.dumps(package, ensure_ascii=False), handoff_id),
     )
     return package
 

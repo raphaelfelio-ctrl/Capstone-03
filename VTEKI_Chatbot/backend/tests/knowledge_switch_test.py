@@ -5,7 +5,7 @@ Jalankan dari folder backend:
 
 Gemini ditiru (tidak memakai kuota). LLM tiruan merekam setiap prompt sehingga uji
 bisa memastikan knowledge lama tidak lagi sampai ke AI (di <kb>, riwayat, maupun panduan).
-Database uji dibuat sementara; vteki.db tidak tersentuh.
+Database uji memakai schema PostgreSQL sementara (lihat tests/_pg.py).
 """
 import os
 import re
@@ -14,8 +14,9 @@ import tempfile
 import time
 from pathlib import Path
 
+from tests import _pg  # noqa: E402,F401  (schema PostgreSQL sementara)
+
 tmp = tempfile.mkdtemp()
-os.environ["DATABASE_PATH"] = str(Path(tmp) / "switch.db")
 os.environ["GEMINI_API_KEY"] = "dummy-key-untuk-uji"
 os.environ["LLM_CLASSIFIER"] = "true"
 os.environ["RATE_CHAT_PER_MIN"] = "1000"

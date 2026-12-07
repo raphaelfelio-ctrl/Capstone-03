@@ -4,6 +4,9 @@ google-genai>=1.0.0
 httpx>=0.27
 # Opsional: pip install anthropic   (bila LLM_PROVIDER=anthropic)
 python-dotenv>=1.0.0
+# Database PostgreSQL (mis. Neon)
+psycopg[binary]>=3.2
+psycopg-pool>=3.2
 pydantic>=2.8.0
 # Routing percakapan
 langgraph>=1.0.0
