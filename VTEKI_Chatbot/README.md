@@ -1,8 +1,6 @@
 # V-TEKI Workspace - Chatbot Layanan Pelanggan (Gemini + LangGraph)
 
-Prototipe Platform Layanan Pelanggan & Penyelesaian Keluhan Berbasis AI Agentik.
-**Stack:** FastAPI + SQLite + LangGraph + LLM (Gemini default; Anthropic/OpenAI/Ollama lewat adapter) + Telegram Bot (`@NusantaraPrimaBot`).
-**Knowledge base saat ini:** `knowledge/NPB_Knowledge_Base_Customer_Service.md` (Nusantara Prima Bank / NPB).
+Prototipe *Platform Layanan Pelanggan & Penyelesaian Keluhan Berbasis AI Agentik*. Stack: **FastAPI + PostgreSQL (Neon) + LangGraph + LLM (Gemini default; Anthropic/OpenAI/Ollama lewat adapter)**. Knowledge base saat ini memakai dokumen `knowledge/BCA_Knowledge_Base_Customer_Service.md`.
 
 Kesesuaian dengan Dokumen Spesifikasi Kebutuhan Sistem dirangkum di bagian 0.
 
@@ -15,37 +13,35 @@ Kesesuaian dengan Dokumen Spesifikasi Kebutuhan Sistem dirangkum di bagian 0.
 Fitur dibangun di atas stack yang sudah ada (keputusan tim: fitur dulu, stack tetap). Komponen infrastruktur yang disebut spesifikasi dibuat sebagai adapter agar dapat diganti tanpa mengubah alur utama.
 
 | Spesifikasi | Implementasi | Bukti uji (`tests/spec_test.py` kecuali disebut lain) |
-| :--- | :--- | :--- |
-| **§3.1** Sesi dimulai AL0 (Anonim) | Tombol *Chat sebagai tamu* / Bot Telegram `@NusantaraPrimaBot` / Simulator WhatsApp → `POST /api/auth/guest` | `"sesi tamu dimulai AL0"` |
-| **§3.1** FAQ dijawab RAG tanpa verifikasi | FAQ Agent (`retrieve` → `generate` → `output_guard`) berjalan di AL0 | `"AL0: FAQ dijawab RAG bersumber"` |
-| **§3.1** Data pribadi (mis. status keluhan) → AL2 via OTP | `auth_check` → `step_up`; tamu menyebut nomor HP terdaftar → OTP → sesi ditautkan ke nasabah | `"AL0: cek status keluhan → AL2"`, `"tamu + OTP → AL2"` |
-| **§3.1** OTP gagal 3x berturut-turut → sesi dikunci 15 menit & dialihkan ke agen | `identity.confirm_otp` (penghitung per sesi) + `_handoff_case` | `"OTP gagal 3x … dikunci"`, `"… dialihkan otomatis"` |
-| **AL1/AL3** (pelengkap) | AL1 = login sandi; AL3 = AL2 + PIN transaksi untuk tindakan berisiko | `routing_auth_test.py` |
-| **§3.2** 14 taksonomi intent | `app/taxonomy.py` (14 kode + `di_luar_topik`, `minta_agen`) | `"taksonomi berisi tepat 14 intent"`, contoh per intent |
-| **§3.2** Keyakinan ≥ 0.75 → tiket CRM & resolusi | Router → sub-agent; `finalize` meminta tiket → `crm.create_or_update_ticket` | `"keyakinan ≥ 0.75 → tiket"` |
-| **§3.2** 0.45–0.74 → klarifikasi terarah maks. 2 giliran | Node `clarify` (opsi dari intent alternatif), `cases.clarify_count` | `"klarifikasi … maks. 2"`, `"klarifikasi ke-3 → handoff"` |
-| **§3.2** < 0.45 → handoff | Node `handoff` | `"keyakinan < 0.45 → handoff"` |
-| **§3.3** Bukti ke zona karantina | `app/evidence.py`: `storage/quarantine` → `storage/clean` (pola kunci S3/MinIO) | `"unggah bukti diterima ke zona karantina"` |
-| **§3.3** Pemindaian ClamAV asinkron; terinfeksi ditolak | `clamd INSTREAM` bila `CLAMAV_HOST` diisi, pemindai bawaan sebagai cadangan (EICAR, eksekusi, makro, JS di PDF, tipe isi palsu); `BackgroundTasks` | `"pemindaian async …"`, `"berkas terinfeksi dihapus"` |
-| **§3.3** Teks bukti untuk agen; berkas mentah tidak masuk prompt LLM | Teks hasil ekstraksi hanya di Workspace agen; Copilot & chat tidak membacanya | `"isi berkas bukti TIDAK PERNAH masuk prompt LLM"` |
-| **§3.4** Paket konteks 17 field | `crm.build_handoff` (`HANDOFF_FIELDS`) — ringkasan, intent, transkrip, status AL, rekomendasi, dll. | `"paket handoff berisi tepat 17 field"` |
-| **§3.4** Antrean agen + SLA jalan/berhenti sesuai kalender kerja | Menu *Antrean Handoff* (urut prioritas); SLA jam kerja WIB, jeda saat *Menunggu Nasabah*, hari libur dilewati | `"antrean … Kritis lebih dulu"`, uji SLA Jumat→Senin & libur |
-| **§3.4** Copilot: draf divalidasi agen sebelum dikirim | `POST /api/admin/cases/{id}/copilot` → draf masuk kotak balasan, tidak terkirim otomatis | `"Copilot memberi draf …"` |
-| **Router Agent** (intent, sentimen, cek identitas, guardrail) | Node `router` + `input_guard`/`escalate` + `auth_check` | `routing_auth_test.py` bagian 1 |
-| **Account Agent** (saldo, mutasi, ekstraksi parameter, transaksi gagal) | `node_account_agent` + `taxonomy.extract_tx_query` (`"minggu lalu"`, `"3 transaksi"`, `"ke Andi"`, `"di atas 500 ribu"`) | `"Account Agent: ekstraksi parameter …"` |
-| **Card Agent** (blokir seketika, tertelan, aktivasi, limit) | `node_card_agent` → `identity.block_cards` (AL2); limit → persetujuan AL3 | `"Card Agent: blokir darurat seketika"` |
-| **FAQ Agent** (RAG bersumber, anti-halusinasi) | BM25 + generate JSON grounded + `output_guard` | `smoke_test.py`, `knowledge_switch_test.py` |
-| **Dispute & Escalation Agent** (fraud, sanggahan, sentimen/urgensi, ringkasan, handoff) | `node_dispute_agent` + tiket + paket handoff | `"sentimen & urgensi terdeteksi"`, `"Dispute Agent: status tiket"` |
-| **UC-03** Tiket CRM + state machine & closure checklist | `crm.TRANSITIONS`, `crm.close_ticket` (checklist + akar masalah + identitas sesuai intent) | `"transisi tidak valid ditolak"`, `"penutupan tanpa checklist ditolak"` |
-| **UC-07** Dasbor SLA, analitik akar masalah, QA sampling | Menu *Analitik SLA & QA* (`/api/admin/analytics`, `/api/admin/qa/*`) | `"analitik …"`, `"sampling QA …"` |
-| **Kanal:** Web Chat, Telegram Bot, WhatsApp Simulator, Email | Web Chat, Bot Telegram `@NusantaraPrimaBot`, sesi tamu `channel=whatsapp`, `POST /api/channels/email/inbound` (menu *Simulator Email*) | `"simulator WhatsApp …"`, `"kanal email …"` |
-| **Rate limiter, anti-prompt-injection guardrails** | `app/ratelimit.py` (antarmuka siap Redis); `guardrails.py` | `"rate limiter …"`, `routing_auth_test.py` |
-| **Aktor:** Agen Manusia vs Supervisor/Admin | `agen@vteki.id` (workspace, tiket, handoff) vs `admin@vteki.id` (plus knowledge, guardrail, persetujuan, analitik/QA, audit) | `"agen manusia tidak bisa membuka analitik …"` |
-| **LLM OpenAI/Anthropic (cadangan Ollama)** | `app/llm.py`: `LLM_PROVIDER` + `LLM_FALLBACK_PROVIDERS` (`gemini` · `anthropic` · `openai` · `ollama`) | uji manual rantai cadangan |
+|---|---|---|
+| **§3.1** Sesi dimulai **AL0 (Anonim)** | Tombol *Chat sebagai tamu* / *Simulator WhatsApp* → `POST /api/auth/guest` | "sesi tamu dimulai AL0" |
+| §3.1 FAQ dijawab RAG tanpa verifikasi | FAQ Agent (retrieve → generate → output_guard) berjalan di AL0 | "AL0: FAQ dijawab RAG bersumber" |
+| §3.1 Data pribadi (mis. status keluhan) → **AL2 via OTP** | `auth_check` → `step_up`; tamu menyebut nomor HP terdaftar → OTP → sesi ditautkan ke nasabah | "AL0: cek status keluhan → AL2", "tamu + OTP → AL2" |
+| §3.1 **OTP gagal 3x berturut-turut → sesi dikunci 15 menit & dialihkan ke agen** | `identity.confirm_otp` (penghitung per sesi) + `_handoff_case` | "OTP gagal 3x … dikunci", "… dialihkan otomatis" |
+| AL1/AL3 (pelengkap) | AL1 = login sandi; AL3 = AL2 + PIN transaksi untuk tindakan berisiko | `routing_auth_test.py` |
+| **§3.2 14 taksonomi intent** | `app/taxonomy.py` (14 kode + `di_luar_topik`, `minta_agen`) | "taksonomi berisi tepat 14 intent", contoh per intent |
+| §3.2 Keyakinan **≥ 0.75** → tiket CRM & resolusi | Router → sub-agent; `finalize` meminta tiket → `crm.create_or_update_ticket` | "keyakinan ≥ 0.75 → tiket" |
+| §3.2 **0.45–0.74** → klarifikasi terarah maks. **2** giliran | Node `clarify` (opsi dari intent alternatif), `cases.clarify_count` | "klarifikasi … maks. 2", "klarifikasi ke-3 → handoff" |
+| §3.2 **< 0.45** → handoff | Node `handoff` | "keyakinan < 0.45 → handoff" |
+| **§3.3** Bukti ke zona **karantina** | `app/evidence.py`: `storage/quarantine` → `storage/clean` (pola kunci S3/MinIO) | "unggah bukti diterima ke zona karantina" |
+| §3.3 Pemindaian **ClamAV** asinkron; terinfeksi ditolak | `clamd` INSTREAM bila `CLAMAV_HOST` diisi, pemindai bawaan sebagai cadangan (EICAR, eksekusi, makro, JS di PDF, tipe isi palsu); `BackgroundTasks` | "pemindaian async …", "berkas terinfeksi dihapus" |
+| §3.3 Teks bukti untuk agen; **berkas mentah tidak masuk prompt LLM** | Teks hasil ekstraksi hanya di Workspace agen; Copilot & chat tidak membacanya | "isi berkas bukti TIDAK PERNAH masuk prompt LLM" |
+| **§3.4** Paket konteks **17 field** | `crm.build_handoff` (`HANDOFF_FIELDS`) — ringkasan, intent, transkrip, status AL, rekomendasi, dll. | "paket handoff berisi tepat 17 field" |
+| §3.4 Antrean agen + **SLA jalan/berhenti sesuai kalender kerja** | Menu *Antrean Handoff* (urut prioritas); SLA jam kerja WIB, jeda saat *Menunggu Nasabah*, hari libur dilewati | "antrean … Kritis lebih dulu", uji SLA Jumat→Senin & libur |
+| §3.4 **Copilot**: draf divalidasi agen sebelum dikirim | `POST /api/admin/cases/{id}/copilot` → draf masuk kotak balasan, tidak terkirim otomatis | "Copilot memberi draf …" |
+| Router Agent (intent, sentimen, cek identitas, guardrail) | Node `router` + `input_guard`/`escalate` + `auth_check` | `routing_auth_test.py` bagian 1 |
+| Account Agent (saldo, mutasi, **ekstraksi parameter**, transaksi gagal) | `node_account_agent` + `taxonomy.extract_tx_query` ("minggu lalu", "3 transaksi", "ke Andi", "di atas 500 ribu") | "Account Agent: ekstraksi parameter …" |
+| Card Agent (**blokir seketika**, tertelan, aktivasi, limit) | `node_card_agent` → `identity.block_cards` (AL2); limit → persetujuan AL3 | "Card Agent: blokir darurat seketika" |
+| FAQ Agent (RAG bersumber, anti-halusinasi) | BM25 + `generate` JSON grounded + `output_guard` | `smoke_test.py`, `knowledge_switch_test.py` |
+| Dispute & Escalation Agent (fraud, sanggahan, sentimen/urgensi, ringkasan, handoff) | `node_dispute_agent` + tiket + paket handoff | "sentimen & urgensi terdeteksi", "Dispute Agent: status tiket" |
+| UC-03 Tiket CRM + **state machine & closure checklist** | `crm.TRANSITIONS`, `crm.close_ticket` (checklist + akar masalah + identitas sesuai intent) | "transisi tidak valid ditolak", "penutupan tanpa checklist ditolak" |
+| UC-07 Dasbor SLA, **analitik akar masalah**, **QA sampling** | Menu *Analitik SLA & QA* (`/api/admin/analytics`, `/api/admin/qa/*`) | "analitik …", "sampling QA …" |
+| Kanal: Web Chat, **WhatsApp Simulator**, **Email** | Sesi tamu `channel=whatsapp`; `POST /api/channels/email/inbound` (menu *Simulator Email*) | "simulator WhatsApp …", "kanal email …" |
+| Rate limiter, anti-prompt-injection guardrails | `app/ratelimit.py` (antarmuka siap Redis); `guardrails.py` | "rate limiter …", `routing_auth_test.py` |
+| Aktor: Agen Manusia vs Supervisor/Admin | `agen@vteki.id` (workspace, tiket, handoff) vs `admin@vteki.id` (plus knowledge, guardrail, persetujuan, analitik/QA, audit) | "agen manusia tidak bisa membuka analitik …" |
+| LLM OpenAI/Anthropic (cadangan Ollama) | `app/llm.py`: `LLM_PROVIDER` + `LLM_FALLBACK_PROVIDERS` (gemini · anthropic · openai · ollama) | uji manual rantai cadangan |
 
-**Belum mengikuti spesifikasi (sengaja ditunda, disiapkan lewat adapter):** React + TypeScript + Tailwind (frontend masih HTML/JS), PostgreSQL 16 + pgvector (masih SQLite + BM25), Redis + Celery (rate limiter memori & `BackgroundTasks`), MinIO (folder lokal berpola kunci S3), container ClamAV + Docker Compose (klien `clamd` sudah ada; isi `CLAMAV_HOST`), WhatsApp/Email produksi (masih simulator; kanal Telegram sudah terhubung melalui `@NusantaraPrimaBot`).
-
----
+**Belum mengikuti spesifikasi (sengaja ditunda, disiapkan lewat adapter):** React + TypeScript + Tailwind (frontend masih HTML/JS), pgvector (database sudah PostgreSQL, pencarian masih BM25), Redis + Celery (rate limiter memori & `BackgroundTasks`), MinIO (folder lokal berpola kunci S3), container ClamAV + Docker Compose (klien `clamd` sudah ada; isi `CLAMAV_HOST`), WhatsApp/Email sungguhan (masih simulator).
 
 ## Yang baru di versi 2
 
@@ -66,7 +62,26 @@ Fitur dibangun di atas stack yang sudah ada (keputusan tim: fitur dulu, stack te
 
 ## 1. Instalasi (Windows)
 
-Paling mudah: klik dua kali `setup.bat`, isi `GEMINI_API_KEY` (dan `TELEGRAM_BOT_TOKEN` jika mengaktifkan bot Telegram) di `backend\.env`, lalu klik `start_all.bat`.
+Paling mudah: klik dua kali **`setup.bat`**, isi `GEMINI_API_KEY` dan `DATABASE_URL` di `backend\.env`, lalu klik **`start_all.bat`**.
+
+### Database PostgreSQL (Neon)
+
+Aplikasi memakai **PostgreSQL** (tidak lagi SQLite). Isi alamat database di `backend\.env`:
+
+```
+DATABASE_URL="postgresql://USER:PASSWORD@HOST/DBNAME?sslmode=require&channel_binding=require"
+```
+
+Untuk Neon, salin *connection string* dari dashboard Neon (pakai host **tanpa** `-pooler`; pool koneksi sudah disediakan aplikasi). Tabel dibuat otomatis saat backend pertama kali dinyalakan, lengkap dengan akun demo.
+
+**Memindahkan data lama dari `vteki.db`** (cukup sekali, opsional):
+
+```powershell
+cd backend
+.\.venv\Scripts\python.exe -m scripts.migrate_sqlite_to_postgres vteki.db
+```
+
+Skrip menyalin semua tabel ke PostgreSQL dan menyetel ulang penghitung ID. Jika tabel PostgreSQL sudah berisi data (mis. backend sudah pernah dijalankan), tambahkan `--force` untuk menimpanya. File `vteki.db` tidak diubah dan boleh dihapus setelah data dipastikan pindah.
 
 **Manual:**
 
@@ -262,7 +277,8 @@ flowchart TD
 cd backend
 .\.venv\Scripts\python.exe -m tests.smoke_test
 ```
-30 uji end-to-end (upload & versi, pencarian, routing, guardrail, masking, pemulihan admin) dengan LLM tiruan — tidak memakai kuota dan tidak menyentuh `vteki.db`.
+
+30 uji end-to-end (upload & versi, pencarian, routing, guardrail, masking, pemulihan admin) dengan Gemini **tiruan** — tidak memakai kuota. Uji membutuhkan PostgreSQL: isi `TEST_DATABASE_URL` (bila kosong, dipakai `DATABASE_URL`). Setiap uji membuat schema sementara `vteki_test_xxxx` lalu menghapusnya, jadi data di schema `public` tidak tersentuh.
 
 Uji pergantian knowledge (40 uji: ganti dokumen, versi baru, edit bagian, riwayat percakapan, nama organisasi, folder `knowledge/`):
 ```powershell
@@ -311,7 +327,7 @@ VTEKI_Chatbot/
         ├── guardrails.py           # deteksi manipulasi, masking, output guard
         ├── llm.py                  # adapter LLM: Gemini · Anthropic · OpenAI · Ollama
         ├── ratelimit.py            # rate limiter jendela geser (siap diganti Redis)
-        ├── db.py                   # skema SQLite + migrasi
+        ├── db.py                   # koneksi PostgreSQL (pool), skema, data awal
         ├── security.py             # hash password, sesi, peran agen/supervisor, audit
         └── config.py               # konfigurasi lingkungan (.env)
 ```

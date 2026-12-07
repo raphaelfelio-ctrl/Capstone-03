@@ -2,7 +2,7 @@
 backend/.env
 backend/.venv/
 
-# Database & File Sementara SQLite (WAL)
+# File SQLite lama (aplikasi kini memakai PostgreSQL; disimpan untuk migrasi data)
 backend/*.db
 backend/*.db-wal
 backend/*.db-shm

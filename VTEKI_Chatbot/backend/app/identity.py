@@ -142,14 +142,15 @@ def create_guest(channel: str = "web", phone: str = "") -> tuple[int, str]:
 
     with connect() as c:
         cur = c.execute(
-            "INSERT INTO users(email,name,role,password_hash,is_guest,phone) VALUES(?,?,'customer',?,1,'')",
+            "INSERT INTO users(email,name,role,password_hash,is_guest,phone) VALUES(?,?,'customer',?,1,'') RETURNING id",
             (guest_email, guest_name, hash_password(secrets.token_urlsafe(16))),
         )
+        guest_id = cur.fetchone()["id"]
         c.execute(
             "INSERT INTO sessions(token,user_id,channel) VALUES(?,?,?)",
-            (token, cur.lastrowid, channel),
+            (token, guest_id, channel),
         )
-    return cur.lastrowid, token
+    return guest_id, token
 
 
 def level_info(user: dict) -> dict:
@@ -248,7 +249,7 @@ def request_otp(user: dict, phone: str = "") -> dict:
         c.execute("UPDATE otp_challenges SET used=1 WHERE session_token=? AND used=0", (user["session_token"],))
         cur = c.execute(
             """INSERT INTO otp_challenges(user_id,session_token,code_hash,salt,expires_at,created_at,target_user_id)
-               VALUES(?,?,?,?,?,?,?)""",
+               VALUES(?,?,?,?,?,?,?) RETURNING id""",
             (
                 user["id"],
                 user["session_token"],
@@ -259,11 +260,12 @@ def request_otp(user: dict, phone: str = "") -> dict:
                 target_id,
             ),
         )
+        challenge_id = cur.fetchone()["id"]
 
     hint = mask_phone(target_phone)
     log.info("OTP demo untuk %s (%s): %s", user["email"], hint, code if (OTP_DEMO_MODE and target_id) else "******")
 
-    out: dict = {"challenge_id": cur.lastrowid, "channel": f"SMS ke {hint}", "expires_in": OTP_TTL_SEC}
+    out: dict = {"challenge_id": challenge_id, "channel": f"SMS ke {hint}", "expires_in": OTP_TTL_SEC}
     if OTP_DEMO_MODE and target_id:
         out["demo_otp"] = code
     return out
@@ -404,7 +406,7 @@ def verify_pin(user: dict, pin: str, case_id: str | None = None) -> dict:
 
             if case_id:
                 cur = c.execute(
-                    """UPDATE cases SET verified_level=MAX(verified_level,3), updated_at=CURRENT_TIMESTAMP
+                    """UPDATE cases SET verified_level=GREATEST(verified_level,3), updated_at=utc_now_text()
                        WHERE id=? AND user_id=? AND status NOT IN ('Selesai','Ditolak')""",
                     (case_id, user["id"]),
                 )
@@ -566,10 +568,10 @@ def seed_demo(c) -> None:
 
     cur = c.execute(
         """INSERT INTO bank_accounts(user_id,account_number,product,holder_name,balance,updated_at)
-           VALUES(?,?,?,?,?,?)""",
+           VALUES(?,?,?,?,?,?) RETURNING id""",
         (u["id"], "8830127790", "Tabungan Demo", u["name"], 12_450_000, ts(now())),
     )
-    acc = cur.lastrowid
+    acc = cur.fetchone()["id"]
     base = now() - timedelta(days=6)
     sample_txs = [
         ("Setoran tunai", 5_000_000),

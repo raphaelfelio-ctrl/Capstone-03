@@ -1,7 +1,6 @@
 import asyncio
 import logging
 import secrets
-import sqlite3
 from typing import Optional
 
 import httpx
@@ -9,7 +8,7 @@ from fastapi import HTTPException
 
 from . import identity, knowledge
 from .config import KNOWLEDGE_AUTO_SYNC, KNOWLEDGE_DIR, TELEGRAM_BOT_TOKEN
-from .db import connect, init_db
+from .db import IntegrityError, connect, init_db
 from .main import _greeting, _new_case, process_message
 from .security import audit, create_token, current_user, hash_password
 
@@ -21,14 +20,14 @@ TG_API = f"https://api.telegram.org/bot{TELEGRAM_BOT_TOKEN}"
 
 
 def _init_bridge_table():
+    # Tabel telegram_bridge kini termasuk skema utama di db.init_db(); perintah ini tetap
+    # dipertahankan agar bot aman dijalankan pada database yang dibuat versi sebelumnya.
     with connect() as c:
-        c.execute("PRAGMA journal_mode=WAL")    
-        c.execute("PRAGMA busy_timeout=5000")
         c.execute(
             """CREATE TABLE IF NOT EXISTS telegram_bridge (
-                chat_id INTEGER PRIMARY KEY,
-                user_id INTEGER NOT NULL,
-                last_sent_msg_id INTEGER DEFAULT 0
+                chat_id BIGINT PRIMARY KEY,
+                user_id BIGINT NOT NULL,
+                last_sent_msg_id BIGINT DEFAULT 0
             )"""
         )
 
@@ -40,20 +39,19 @@ def _get_or_create_tg_user(chat_id: int, full_name: str) -> dict:
     is_new = False
 
     with connect() as c:
-        c.execute("PRAGMA busy_timeout=5000")
         row = c.execute("SELECT * FROM users WHERE email=?", (email,)).fetchone()
         if not row:
             cur = c.execute(
-                "INSERT INTO users(email,name,role,password_hash) VALUES(?,?,'customer',?)",
+                "INSERT INTO users(email,name,role,password_hash) VALUES(?,?,'customer',?) RETURNING id",
                 (email, display_name, hash_password(secrets.token_urlsafe(24))),
             )
-            uid = cur.lastrowid
+            uid = cur.fetchone()["id"]
             is_new = True
         else:
             uid = row["id"]
 
         sess = c.execute(
-            "SELECT token FROM sessions WHERE user_id=? ORDER BY rowid DESC LIMIT 1", (uid,)
+            "SELECT token FROM sessions WHERE user_id=? ORDER BY created_at DESC LIMIT 1", (uid,)
         ).fetchone()
         if sess:
             token = sess["token"]
@@ -92,7 +90,7 @@ def _get_active_case_id(user_id: int) -> Optional[str]:
 def _create_tg_case(user: dict, subject: str = "Percakapan Telegram") -> str:
     try:
         return _new_case(user, subject=subject, channel="telegram")
-    except sqlite3.IntegrityError:
+    except IntegrityError:
         return _new_case(user, subject=f"[Telegram] {subject}", channel="web")
 
 
@@ -101,7 +99,7 @@ def _update_last_sent(chat_id: int, msg_id: int):
         return
     with connect() as c:
         c.execute(
-            "UPDATE telegram_bridge SET last_sent_msg_id = MAX(last_sent_msg_id, ?) WHERE chat_id=?",
+            "UPDATE telegram_bridge SET last_sent_msg_id = GREATEST(last_sent_msg_id, ?) WHERE chat_id=?",
             (msg_id, chat_id),
         )
 

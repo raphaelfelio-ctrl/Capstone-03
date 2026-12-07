@@ -79,11 +79,17 @@ OLLAMA_MODEL = os.getenv("OLLAMA_MODEL", "llama3").strip()
 LLM_CLASSIFIER = _bool("LLM_CLASSIFIER", True)
 
 
-# Di sini kita menentukan kunci keamanan sesi aplikasi, lokasi file database SQLite, identitas asisten,
+# Di sini kita menentukan kunci keamanan sesi aplikasi, koneksi database PostgreSQL, identitas asisten,
 # serta token bot Telegram. Untuk nama bank (ORG_NAME), sistem memprioritaskan nama dari dokumen
 # knowledge yang aktif, dan memakai nilai di bawah ini sebagai cadangan jika belum diatur.
 APP_SECRET = os.getenv("APP_SECRET", "dev-only-change-this-secret")
-DATABASE_PATH = os.getenv("DATABASE_PATH", "./vteki.db")
+
+# Alamat database PostgreSQL (mis. Neon): postgresql://user:password@host/dbname?sslmode=require
+# DATABASE_SCHEMA opsional (default: schema bawaan "public"); dipakai juga oleh pengujian otomatis.
+DATABASE_URL = os.getenv("DATABASE_URL", "").strip()
+DATABASE_SCHEMA = os.getenv("DATABASE_SCHEMA", "").strip()
+DATABASE_POOL_MIN = _int("DATABASE_POOL_MIN", 1)
+DATABASE_POOL_MAX = _int("DATABASE_POOL_MAX", 10)
 
 ORG_NAME = os.getenv("ORG_NAME", "Nusantara Prima Bank").strip() or "Nusantara Prima Bank"
 ASSISTANT_NAME = os.getenv("ASSISTANT_NAME", "Asisten AI V-TEKI").strip() or "Asisten AI V-TEKI"

@@ -190,10 +190,10 @@ def accept_upload(*, case_id: str, user_id: int, filename: str, data: bytes) -> 
     with connect() as c:
         cur = c.execute(
             """INSERT INTO evidence(case_id,user_id,filename,mime,size,sha256,status,storage_key,created_at)
-               VALUES(?,?,?,?,?,?,'Karantina','',?)""",
+               VALUES(?,?,?,?,?,?,'Karantina','',?) RETURNING id""",
             (case_id, user_id, name, ALLOWED[ext], len(data), digest, ts(now())),
         )
-        eid = cur.lastrowid
+        eid = cur.fetchone()["id"]
         key = f"{case_id}/{eid}-{digest[:12]}{ext}"
         c.execute("UPDATE evidence SET storage_key=? WHERE id=?", (key, eid))
 

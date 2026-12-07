@@ -549,7 +549,7 @@ def ingest_document(
                 """UPDATE knowledge_documents SET title=?, filename=?, file_type=?, sha256=?, version=?,
                    chunk_count=?, source_url=?, checked_at=?, raw_text=?, uploaded_by=?, status=?,
                    org_name=CASE WHEN ?<>'' THEN ? ELSE org_name END,
-                   updated_at=CURRENT_TIMESTAMP WHERE id=?""",
+                   updated_at=utc_now_text() WHERE id=?""",
                 (
                     doc_title,
                     filename,
@@ -572,7 +572,7 @@ def ingest_document(
             cur = c.execute(
                 """INSERT INTO knowledge_documents(title,filename,file_type,sha256,version,status,
                    chunk_count,source_url,checked_at,raw_text,uploaded_by,org_name)
-                   VALUES(?,?,?,?,?,?,?,?,?,?,?,?)""",
+                   VALUES(?,?,?,?,?,?,?,?,?,?,?,?) RETURNING id""",
                 (
                     doc_title,
                     filename,
@@ -588,7 +588,7 @@ def ingest_document(
                     org_name,
                 ),
             )
-            doc_id, version, action = cur.lastrowid, 1, "created"
+            doc_id, version, action = cur.fetchone()["id"], 1, "created"
 
         for pos, ch in enumerate(parsed["chunks"]):
             chunk_cat = category if (category and ch["kind"] == "fakta") else ch["category"]
@@ -705,7 +705,7 @@ def sync_knowledge_dir(folder: Path) -> list[dict]:
         with connect() as c:
             if c.execute("SELECT 1 FROM app_meta WHERE key=?", (_missing_key(path.name),)).fetchone():
                 c.execute(
-                    "UPDATE knowledge_documents SET status='Aktif', updated_at=CURRENT_TIMESTAMP WHERE id=?",
+                    "UPDATE knowledge_documents SET status='Aktif', updated_at=utc_now_text() WHERE id=?",
                     (r["document_id"],),
                 )
                 c.execute("DELETE FROM app_meta WHERE key=?", (_missing_key(path.name),))
@@ -723,7 +723,7 @@ def sync_knowledge_dir(folder: Path) -> list[dict]:
             if d["filename"] in present:
                 continue
             c.execute(
-                "UPDATE knowledge_documents SET status='Nonaktif', updated_at=CURRENT_TIMESTAMP WHERE id=?",
+                "UPDATE knowledge_documents SET status='Nonaktif', updated_at=utc_now_text() WHERE id=?",
                 (d["id"],),
             )
             c.execute(
@@ -752,11 +752,11 @@ def invalidate_index() -> None:
 def _index_key(c):
     r = c.execute(
         "SELECT COUNT(*) n, MAX(updated_at) u, "
-        "SUM(LENGTH(body)+LENGTH(title)+LENGTH(IFNULL(keywords,''))+LENGTH(status)+IFNULL(rev,1)) s "
+        "SUM(LENGTH(body)+LENGTH(title)+LENGTH(COALESCE(keywords,''))+LENGTH(status)+COALESCE(rev,1)) s "
         "FROM knowledge"
     ).fetchone()
     d = c.execute(
-        "SELECT COUNT(*) n, MAX(updated_at) u, GROUP_CONCAT(status) s FROM knowledge_documents"
+        "SELECT COUNT(*) n, MAX(updated_at) u, string_agg(status, ',' ORDER BY id) s FROM knowledge_documents"
     ).fetchone()
     return (r["n"], r["u"], r["s"], d["n"], d["u"], d["s"])
 

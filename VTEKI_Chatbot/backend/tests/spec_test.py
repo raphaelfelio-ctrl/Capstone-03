@@ -14,8 +14,9 @@ import tempfile
 from datetime import datetime, timezone
 from pathlib import Path
 
+from tests import _pg  # noqa: E402,F401  (schema PostgreSQL sementara)
+
 tmp = tempfile.mkdtemp()
-os.environ["DATABASE_PATH"] = str(Path(tmp) / "spec.db")
 os.environ["STORAGE_DIR"] = str(Path(tmp) / "storage")
 os.environ["GEMINI_API_KEY"] = "dummy-key-untuk-uji"
 os.environ["LLM_CLASSIFIER"] = "true"

@@ -496,10 +496,10 @@ def _email_guest(c, addr: str) -> int:
     if g:
         return g["id"]
     cur = c.execute(
-        "INSERT INTO users(email,name,role,password_hash,is_guest) VALUES(?,?,'customer',?,1)",
+        "INSERT INTO users(email,name,role,password_hash,is_guest) VALUES(?,?,'customer',?,1) RETURNING id",
         (f"email:{addr}", f"Pengirim email {addr}", hash_password(secrets.token_urlsafe(16))),
     )
-    return cur.lastrowid
+    return cur.fetchone()["id"]
 
 
 def _email_guest_user(g_id: int, addr: str) -> dict:

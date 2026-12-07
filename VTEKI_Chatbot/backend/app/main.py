@@ -27,7 +27,7 @@ from .config import (
     RATE_CHAT_PER_MIN,
     RATE_GUEST_PER_MIN,
 )
-from .db import connect, init_db
+from .db import close_pool, connect, init_db
 from .guardrails import describe
 from .security import (
     admin_only,
@@ -63,6 +63,11 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
+
+@app.on_event("shutdown")
+def shutdown() -> None:
+    close_pool()
 
 
 @app.on_event("startup")
@@ -258,10 +263,10 @@ def register(body: RegisterBody):
         if exists:
             raise HTTPException(409, "Email sudah terdaftar. Silakan masuk atau gunakan email lain.")
         cur = c.execute(
-            "INSERT INTO users(email,name,role,password_hash) VALUES(?,?,'customer',?)",
+            "INSERT INTO users(email,name,role,password_hash) VALUES(?,?,'customer',?) RETURNING id",
             (email, name, hash_password(body.password)),
         )
-        user_id = cur.lastrowid
+        user_id = cur.fetchone()["id"]
         token = create_token()
         c.execute("INSERT INTO sessions(token,user_id) VALUES(?,?)", (token, user_id))
 
@@ -412,7 +417,7 @@ def _handoff_case(
     c.execute(
         """UPDATE cases
            SET status=CASE WHEN status IN ('Menunggu persetujuan','Dialihkan ke admin') THEN status ELSE 'Menunggu agen' END,
-               priority='Tinggi', handoff_reason=?, updated_at=CURRENT_TIMESTAMP
+               priority='Tinggi', handoff_reason=?, updated_at=utc_now_text()
            WHERE id=?""",
         (reason, case_id),
     )
@@ -742,7 +747,7 @@ def process_message(user: dict, message: str, case_id: Optional[str], channel: s
             "output_problems": state.get("output_problems") or [],
         }
         cur_msg = c.execute(
-            "INSERT INTO messages(case_id,sender,content,meta) VALUES(?,?,?,?)",
+            "INSERT INTO messages(case_id,sender,content,meta) VALUES(?,?,?,?) RETURNING id",
             (
                 case_id,
                 "system" if kind in ("warning", "system") else "assistant",
@@ -750,14 +755,15 @@ def process_message(user: dict, message: str, case_id: Optional[str], channel: s
                 json.dumps(msg_meta, ensure_ascii=False),
             ),
         )
+        message_id = cur_msg.fetchone()["id"]
 
         subject = case["subject"] if case["subject"] not in ("Percakapan baru", "") else stored_message[:120]
         c.execute(
             """UPDATE cases
                SET subject=?, intent=?, status=?, priority=?, risk=?, handoff_reason=?,
-                   flagged=MAX(flagged,?), ai_locked=MAX(ai_locked,?), verified_level=MAX(verified_level,?),
+                   flagged=GREATEST(flagged,?), ai_locked=GREATEST(ai_locked,?), verified_level=GREATEST(verified_level,?),
                    intent_code=CASE WHEN ?<>'' THEN ? ELSE intent_code END, intent_confidence=?,
-                   sentiment=?, urgency=?, clarify_count=?, updated_at=CURRENT_TIMESTAMP
+                   sentiment=?, urgency=?, clarify_count=?, updated_at=utc_now_text()
                WHERE id=?""",
             (
                 subject,
@@ -830,7 +836,7 @@ def process_message(user: dict, message: str, case_id: Optional[str], channel: s
                 ),
             )
             c.execute(
-                "UPDATE users SET guardrail_strikes=?, ai_suspended=MAX(ai_suspended,?) WHERE id=?",
+                "UPDATE users SET guardrail_strikes=?, ai_suspended=GREATEST(ai_suspended,?) WHERE id=?",
                 (esc["strikes"], 1 if esc["suspended"] else 0, fresh["id"]),
             )
             suspend_note = "; akses AI customer dinonaktifkan." if esc["suspended"] else "."
@@ -920,7 +926,7 @@ def process_message(user: dict, message: str, case_id: Optional[str], channel: s
         "sources": sources,
         "warning": bool(esc),
         "masked": sensitive,
-        "message_id": cur_msg.lastrowid,
+        "message_id": message_id,
         "auth_level": user["auth_level"],
         "auth_required": state.get("auth_required") or 0,
         "strikes": esc["strikes"] if esc else fresh["guardrail_strikes"],
@@ -1089,7 +1095,7 @@ def patch_document(doc_id: int, body: DocumentPatch, user=Depends(supervisor_onl
 
     with connect() as c:
         cur = c.execute(
-            f"UPDATE knowledge_documents SET {','.join(fields)},updated_at=CURRENT_TIMESTAMP WHERE id=?",
+            f"UPDATE knowledge_documents SET {','.join(fields)},updated_at=utc_now_text() WHERE id=?",
             (*values, doc_id),
         )
         if not cur.rowcount:
@@ -1151,7 +1157,7 @@ def _validate_article(body: KnowledgeBody) -> None:
 def list_knowledge(q: str = "", document_id: Optional[int] = None, user=Depends(supervisor_only)):
     sql = """SELECT k.*, d.title AS document_title
              FROM knowledge k LEFT JOIN knowledge_documents d ON d.id=k.document_id
-             WHERE (k.title LIKE ? OR k.body LIKE ? OR k.keywords LIKE ?)"""
+             WHERE (k.title ILIKE ? OR k.body ILIKE ? OR k.keywords ILIKE ?)"""
     args: list = [f"%{q}%"] * 3
     if document_id is not None:
         sql += " AND k.document_id=?"
@@ -1169,7 +1175,7 @@ def create_knowledge(body: KnowledgeBody, user=Depends(supervisor_only)):
     with connect() as c:
         cur = c.execute(
             """INSERT INTO knowledge(title,category,keywords,body,status,kind,source_url,validity,checked_at)
-               VALUES(?,?,?,?,?,?,?,?,DATE('now'))""",
+               VALUES(?,?,?,?,?,?,?,?,to_char(timezone('UTC', now()), 'YYYY-MM-DD')) RETURNING id""",
             (
                 body.title,
                 body.category,
@@ -1181,7 +1187,7 @@ def create_knowledge(body: KnowledgeBody, user=Depends(supervisor_only)):
                 body.validity,
             ),
         )
-        item = c.execute("SELECT * FROM knowledge WHERE id=?", (cur.lastrowid,)).fetchone()
+        item = c.execute("SELECT * FROM knowledge WHERE id=?", (cur.fetchone()["id"],)).fetchone()
 
     knowledge.invalidate_index()
     audit(user["email"], f"Menambah artikel KB-{item['id']}")
@@ -1195,7 +1201,7 @@ def update_knowledge(item_id: int, body: KnowledgeBody, user=Depends(supervisor_
         cur = c.execute(
             """UPDATE knowledge
                SET title=?,category=?,keywords=?,body=?,status=?,kind=?,source_url=?,validity=?,
-                   rev=rev+1,updated_at=CURRENT_TIMESTAMP
+                   rev=rev+1,updated_at=utc_now_text()
                WHERE id=?""",
             (
                 body.title,
@@ -1229,7 +1235,7 @@ def delete_knowledge(item_id: int, user=Depends(supervisor_only)):
             c.execute(
                 """UPDATE knowledge_documents
                    SET chunk_count=(SELECT COUNT(*) FROM knowledge WHERE document_id=?),
-                       updated_at=CURRENT_TIMESTAMP
+                       updated_at=utc_now_text()
                    WHERE id=?""",
                 (row["document_id"], row["document_id"]),
             )
@@ -1355,7 +1361,7 @@ def decide(case_id: str, body: DecisionBody, user=Depends(supervisor_only)):
     )
 
     with connect() as c:
-        c.execute("UPDATE cases SET status=?,updated_at=CURRENT_TIMESTAMP WHERE id=?", (status, case_id))
+        c.execute("UPDATE cases SET status=?,updated_at=utc_now_text() WHERE id=?", (status, case_id))
         c.execute("INSERT INTO messages(case_id,sender,content) VALUES(?,?,?)", (case_id, "agent", answer))
         tk = crm.open_ticket_for_case(c, case_id)
         if tk and body.approve:
@@ -1414,7 +1420,7 @@ def agent_reply(case_id: str, body: AgentReplyBody, user=Depends(admin_only)):
         c.execute(
             """UPDATE cases
                SET status=CASE WHEN status='Menunggu persetujuan' THEN status ELSE 'Ditangani' END,
-                   updated_at=CURRENT_TIMESTAMP
+                   updated_at=utc_now_text()
                WHERE id=?""",
             (case_id,),
         )
@@ -1463,7 +1469,7 @@ def resolve_case(case_id: str, user=Depends(admin_only)):
                 409,
                 f"Tutup dulu tiket {', '.join(open_t)} dengan closure checklist sebelum menandai kasus selesai.",
             )
-        c.execute("UPDATE cases SET status='Selesai',updated_at=CURRENT_TIMESTAMP WHERE id=?", (case_id,))
+        c.execute("UPDATE cases SET status='Selesai',updated_at=utc_now_text() WHERE id=?", (case_id,))
         c.execute(
             "INSERT INTO messages(case_id,sender,content) VALUES(?,?,?)",
             (case_id, "agent", "Kasus ini telah ditandai selesai oleh agen customer service."),
@@ -1485,7 +1491,7 @@ def unlock_case_ai(case_id: str, user=Depends(admin_only)):
             """UPDATE cases
                SET ai_locked=0,
                    status=CASE WHEN status='Dialihkan ke admin' THEN 'Ditangani' ELSE status END,
-                   updated_at=CURRENT_TIMESTAMP
+                   updated_at=utc_now_text()
                WHERE id=?""",
             (case_id,),
         )
@@ -1546,7 +1552,7 @@ def review_event(event_id: int, body: ReviewBody, user=Depends(supervisor_only))
             (user["email"], body.verdict, event_id),
         )
         if body.verdict == "false_positive" and ev["stage"] in ("input", "llm") and ev["verdict"] != "false_positive":
-            c.execute("UPDATE users SET guardrail_strikes=MAX(guardrail_strikes-1,0) WHERE id=?", (ev["user_id"],))
+            c.execute("UPDATE users SET guardrail_strikes=GREATEST(guardrail_strikes-1,0) WHERE id=?", (ev["user_id"],))
             c.execute(
                 f"UPDATE users SET ai_suspended=0 WHERE id=? AND guardrail_strikes<{GUARDRAIL_MAX_STRIKES}",
                 (ev["user_id"],),
