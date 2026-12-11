@@ -1,6 +1,14 @@
 # V-TEKI Workspace - Chatbot Layanan Pelanggan (Gemini + LangGraph)
 
-Prototipe *Platform Layanan Pelanggan & Penyelesaian Keluhan Berbasis AI Agentik*. Stack: **FastAPI + PostgreSQL (Neon) + LangGraph + LLM (Gemini default; Anthropic/OpenAI/Ollama lewat adapter)**. Knowledge base saat ini memakai dokumen `knowledge/BCA_Knowledge_Base_Customer_Service.md`.
+Prototipe *Platform Layanan Pelanggan & Penyelesaian Keluhan Berbasis AI Agentik*. Stack: **FastAPI + PostgreSQL (Neon) + LangGraph + LLM (Gemini default; Anthropic/OpenAI/Ollama lewat adapter)**, frontend **React + TypeScript (Vite)**, dan kanal **Bot Telegram**. Knowledge base berisi 5 dokumen fiktif *Nusantara Prima Bank (NPB)* di folder `knowledge/`:
+
+- `profil_layanan_nusantara_prima_bank.md`
+- `produk_simpanan_nusantara_prima_bank.md`
+- `kartu_dan_biaya_transaksi_npb.md`
+- `layanan_digital_npb_mobile.md`
+- `keamanan_dan_penanganan_kendala_npb.md`
+
+**Daftar isi:** [0. Kesesuaian spesifikasi](#0-kesesuaian-dengan-dokumen-spesifikasi) · [1. Instalasi](#1-instalasi) · [2. Akun demo](#2-akun-demo) · [3. Knowledge](#3-mengelola-knowledge) · [4. Routing](#4-routing-langgraph-router-agent--sub-agent) · [4b. AL0–AL3](#4b-tingkat-autentikasi-customer-al0al3) · [4c. Telegram](#4c-bot-telegram) · [5. Guardrail](#5-guardrail--alur-untuk-admin) · [6. Konfigurasi](#6-konfigurasi) · [7. Pengujian](#7-pengujian) · [8. Struktur](#8-struktur-program) · [9. Endpoint](#9-endpoint-baru) · [10. Batasan](#10-batasan)
 
 Kesesuaian dengan Dokumen Spesifikasi Kebutuhan Sistem dirangkum di bagian 0.
 
@@ -41,7 +49,7 @@ Fitur dibangun di atas stack yang sudah ada (keputusan tim: fitur dulu, stack te
 | Aktor: Agen Manusia vs Supervisor/Admin | `agen@vteki.id` (workspace, tiket, handoff) vs `admin@vteki.id` (plus knowledge, guardrail, persetujuan, analitik/QA, audit) | "agen manusia tidak bisa membuka analitik …" |
 | LLM OpenAI/Anthropic (cadangan Ollama) | `app/llm.py`: `LLM_PROVIDER` + `LLM_FALLBACK_PROVIDERS` (gemini · anthropic · openai · ollama) | uji manual rantai cadangan |
 
-**Belum mengikuti spesifikasi (sengaja ditunda, disiapkan lewat adapter):** React + TypeScript + Tailwind (frontend masih HTML/JS), pgvector (database sudah PostgreSQL, pencarian masih BM25), Redis + Celery (rate limiter memori & `BackgroundTasks`), MinIO (folder lokal berpola kunci S3), container ClamAV + Docker Compose (klien `clamd` sudah ada; isi `CLAMAV_HOST`), WhatsApp/Email sungguhan (masih simulator).
+**Belum mengikuti spesifikasi (sengaja ditunda, disiapkan lewat adapter):** React + TypeScript sudah menjadi kerangka frontend (Vite), tetapi UI masih HTML/JS lama yang dimuat lewat iframe dari `public/legacy/` dan belum memakai Tailwind; pgvector (database sudah PostgreSQL, pencarian masih BM25), Redis + Celery (rate limiter memori & `BackgroundTasks`), MinIO (folder lokal berpola kunci S3), container ClamAV + Docker Compose (klien `clamd` sudah ada; isi `CLAMAV_HOST`), WhatsApp/Email sungguhan (masih simulator).
 
 ## Yang baru di versi 2
 
@@ -49,8 +57,8 @@ Fitur dibangun di atas stack yang sudah ada (keputusan tim: fitur dulu, stack te
 | :--- | :--- |
 | **Knowledge dari file** | Unggah `.md`, `.txt`, `.pdf`, `.docx` (bisa banyak sekaligus, *drag & drop*). Dokumen dipecah otomatis per judul `##`/`###` menjadi bagian kecil lengkap dengan kategori, kata kunci, URL sumber, dan validitas. |
 | **Versi dokumen** | Unggah file dengan nama sama = versi baru (bagian lama diganti). File identik dilewati. Tersedia pratinjau, unduh, indeks ulang, serta aktif/nonaktif per dokumen atau per bagian. |
-| **Folder `knowledge/`** | File di folder ini otomatis diimpor saat backend menyala (bila baru/berubah), termasuk `NPB_Knowledge_Base_Customer_Service.md`. File yang dihapus dari folder → dokumennya otomatis *Nonaktif* (tidak dihapus); dikembalikan → aktif lagi. |
-| **Integrasi Bot Telegram** | Nasabah dapat berinteraksi langsung melalui `@NusantaraPrimaBot` menggunakan alur LangGraph yang sama dengan web chat—mulai dari tanya jawab FAQ NPB (`AL0`), peningkatan autentikasi OTP (`AL2`), pembuatan tiket otomatis, hingga menerima balasan agen manusia secara langsung. |
+| **Folder `knowledge/`** | File di folder ini otomatis diimpor saat backend menyala (bila baru/berubah), termasuk 5 dokumen NPB bawaan. File yang dihapus dari folder → dokumennya otomatis *Nonaktif* (tidak dihapus); dikembalikan → aktif lagi. |
+| **Integrasi Bot Telegram** | Nasabah dapat berinteraksi langsung melalui `@NusantaraPrimaBot` (bot milik tim; buat bot sendiri lewat `@BotFather` bila menjalankan di lingkungan lain) menggunakan alur LangGraph yang sama dengan web chat—mulai dari tanya jawab FAQ NPB (`AL0`), peningkatan autentikasi OTP (`AL2`), pembuatan tiket otomatis, hingga menerima balasan agen manusia secara langsung. |
 | **Jawaban tidak sembarangan** | Pencarian BM25 + stemmer bahasa Indonesia + ambang skor. LLM wajib mengembalikan `grounded` + `source_ids`; jika tidak ada sumber → AI menyatakan belum tahu dan tiket diteruskan ke agen. Sumber jawaban tampil di chat. |
 | **Guardrail anti-manipulasi** | Deteksi prompt injection, jailbreak, roleplay, klaim admin, tag sistem palsu, teks tersamar (spasi/leetspeak/zero-width) + klasifikasi LLM. Jika terdeteksi: AI berhenti, customer diberi peringatan, percakapan langsung dialihkan ke admin & dikunci, admin dinotifikasi. Setelah 3 peringatan, AI dinonaktifkan untuk customer tersebut. |
 | **Output guard** | Jawaban AI diblok bila menyebut nomor/URL yang tidak ada di knowledge (di luar kanal resmi seperti Halo NPB `1500-888` yang tercatat di dokumen), meminta OTP/PIN, mengaku sudah memblokir/refund, atau membocorkan instruksi. |
@@ -60,9 +68,24 @@ Fitur dibangun di atas stack yang sudah ada (keputusan tim: fitur dulu, stack te
 
 ---
 
-## 1. Instalasi (Windows)
+## 1. Instalasi
 
-Paling mudah: klik dua kali **`setup.bat`**, isi `GEMINI_API_KEY` dan `DATABASE_URL` di `backend\.env`, lalu klik **`start_all.bat`**.
+### Prasyarat
+
+| Kebutuhan | Versi | Keterangan |
+| :--- | :--- | :--- |
+| Python | 3.11+ | Backend FastAPI & bot Telegram |
+| Node.js + npm | 18+ | Frontend React/Vite |
+| PostgreSQL | 14+ | Disarankan [Neon](https://neon.tech) (gratis); bisa juga PostgreSQL lokal |
+| API key Gemini | – | Gratis dari Google AI Studio (lihat `PANDUAN.md`) |
+| Token bot Telegram | – | Opsional, dari `@BotFather` |
+
+### Cara cepat (Windows)
+
+1. Klik dua kali **`setup.bat`** → membuat `backend\.venv`, memasang dependensi Python, dan menyalin `.env.example` → `backend\.env`.
+2. Isi minimal `GEMINI_API_KEY`, `DATABASE_URL`, dan `APP_SECRET` di `backend\.env`.
+3. Klik dua kali **`start_all.bat`** → menjalankan backend (port `8000`) dan frontend React (port `5173`, `npm install` otomatis bila `node_modules` belum ada), lalu membuka browser.
+4. *(Opsional)* Klik dua kali **`run_telegram.bat`** untuk menyalakan bot Telegram (tidak dijalankan oleh `start_all.bat`).
 
 ### Database PostgreSQL (Neon)
 
@@ -83,7 +106,9 @@ cd backend
 
 Skrip menyalin semua tabel ke PostgreSQL dan menyetel ulang penghitung ID. Jika tabel PostgreSQL sudah berisi data (mis. backend sudah pernah dijalankan), tambahkan `--force` untuk menimpanya. File `vteki.db` tidak diubah dan boleh dihapus setelah data dipastikan pindah.
 
-**Manual:**
+### Manual (Windows PowerShell)
+
+Terminal 1 — backend:
 
 ```powershell
 cd backend
@@ -91,19 +116,51 @@ py -m venv .venv
 .\.venv\Scripts\Activate.ps1
 pip install -r requirements.txt
 Copy-Item .env.example .env     # lewati jika .env sudah ada
+.\.venv\Scripts\python.exe test_gemini.py     # opsional: cek koneksi Gemini
 .\.venv\Scripts\python.exe -m uvicorn app.main:app --reload
 ```
 
-Terminal kedua untuk frontend web:
+Terminal 2 — frontend React (Vite meneruskan `/api` ke backend; ubah tujuan lewat `VITE_BACKEND_URL` di `frontend/.env`, contoh di `frontend/.env.example`):
 
 ```powershell
 cd frontend
-py -m http.server 5500
+npm install
+npm run dev
 ```
 
-Buka `http://127.0.0.1:5500` di browser, atau mulai percakapan melalui Telegram di `@NusantaraPrimaBot`.
+Terminal 3 — bot Telegram (opsional, butuh `TELEGRAM_BOT_TOKEN`):
 
-**Upgrade dari versi lama:** Jalankan ulang `pip install -r requirements.txt` (paket tambahan: `langgraph`, `python-multipart`, `pypdf`, `python-docx`, `PySastrawi`, serta library bot Telegram). Database lama dimigrasi otomatis: kasus, pesan, dan audit tetap utuh; artikel lama dijadikan *Draf* dengan kategori `"Arsip lama"` — tidak dihapus.
+```powershell
+cd backend
+.\.venv\Scripts\python.exe -m app.telegram_bot
+```
+
+### Manual (Linux / macOS)
+
+```bash
+cd backend
+python3 -m venv .venv && source .venv/bin/activate
+pip install -r requirements.txt
+cp .env.example .env
+uvicorn app.main:app --reload
+```
+
+```bash
+cd frontend && npm install && npm run dev
+```
+
+### Alamat penting
+
+| Layanan | URL |
+| :--- | :--- |
+| Aplikasi web (React) | `http://localhost:5173` |
+| UI lama tanpa React (masih bisa dibuka langsung) | `http://localhost:5173/legacy/index.html` |
+| Dokumentasi API (Swagger) | `http://127.0.0.1:8000/docs` |
+| Cek status backend | `http://127.0.0.1:8000/api/health` |
+
+Build produksi frontend (`npm run build` → `frontend/dist/`) dan contoh konfigurasi Nginx ada di [`frontend/README.md`](frontend/README.md).
+
+**Upgrade dari versi lama:** Jalankan ulang `pip install -r requirements.txt` (paket tambahan: `langgraph`, `python-multipart`, `pypdf`, `python-docx`, `PySastrawi`, `psycopg`, `psycopg-pool`; bot Telegram cukup memakai `httpx` yang sudah ada). Data SQLite lama dapat dipindahkan dengan skrip migrasi di atas.
 
 ---
 
@@ -234,6 +291,22 @@ flowchart TD
 
 ---
 
+## 4c. Bot Telegram
+
+Bot berjalan sebagai proses terpisah (`python -m app.telegram_bot`) dengan *long polling* ke API Telegram, memakai database dan alur LangGraph yang sama dengan web. Setiap pengguna Telegram otomatis dibuatkan akun customer (`tg_<chat_id>@telegram.vteki.local`) dan dicatat di tabel `telegram_bridge`.
+
+| Perintah | Fungsi |
+| :--- | :--- |
+| `/start` | Sapaan & daftar perintah |
+| `/baru` | Mulai percakapan / tiket baru |
+| `/status` | Cek status tiket aktif |
+| `/otp <no_hp>` | Minta OTP verifikasi identitas (AL2) |
+| `/verifikasi <id_challenge> <kode_otp>` | Konfirmasi OTP |
+
+Bila tiket diambil alih agen di web, balasan agen diteruskan ke Telegram (±3 detik) dan AI berhenti membalas sampai tiket ditutup.
+
+---
+
 ## 5. Guardrail — alur untuk admin
 
 - Menu **Guardrail** menampilkan semua kejadian (pola manipulasi, deteksi AI, jawaban AI yang diblok, data rahasia yang disamarkan) dan daftar customer yang punya peringatan.
@@ -243,11 +316,21 @@ flowchart TD
 
 ---
 
-## 6. Konfigurasi (`backend/.env`)
+## 6. Konfigurasi
+
+Semua konfigurasi backend dibaca dari `backend/.env` (lihat `backend/app/config.py`). Frontend hanya memakai `VITE_BACKEND_URL` di `frontend/.env`.
 
 | Variabel | Default | Fungsi |
 | :--- | :--- | :--- |
-| `ORG_NAME` | `NPB` | Nama organisasi cadangan. Nama utama diambil otomatis dari dokumen knowledge yang aktif (lihat bagian 3), jadi ikut berganti saat knowledge diganti. |
+| `DATABASE_URL` | – (wajib) | Connection string PostgreSQL. |
+| `DATABASE_SCHEMA` / `DATABASE_POOL_MIN` / `DATABASE_POOL_MAX` | `public` / `1` / `10` | Schema & ukuran pool koneksi. |
+| `TEST_DATABASE_URL` | = `DATABASE_URL` | Database untuk menjalankan `tests/`. |
+| `APP_SECRET` | `dev-only-change-this-secret` | Kunci sesi. **Wajib diganti.** |
+| `GEMINI_API_KEY` | – | API key Gemini. |
+| `GEMINI_MODEL` / `GEMINI_FALLBACK_MODELS` | `gemini-2.5-flash` / `gemini-2.5-flash-lite` | Model utama & cadangan saat kuota habis (429) atau model tidak ada (404). |
+| `ASSISTANT_NAME` | `Asisten AI V-TEKI` | Nama asisten di sapaan. |
+| `KNOWLEDGE_DIR` | `../knowledge` | Folder knowledge yang diimpor otomatis. |
+| `ORG_NAME` | `Nusantara Prima Bank` | Nama organisasi cadangan. Nama utama diambil otomatis dari dokumen knowledge yang aktif (lihat bagian 3), jadi ikut berganti saat knowledge diganti. |
 | `TELEGRAM_BOT_TOKEN` | `–` | Token bot dari `@BotFather` untuk mengaktifkan `@NusantaraPrimaBot`. Kosongkan jika menjalankan aplikasi tanpa integrasi Telegram. |
 | `LLM_CLASSIFIER` | `true` | Klasifikasi + deteksi manipulasi dengan LLM (1 panggilan tambahan/pesan). `false` = hemat kuota, aturan pola saja. |
 | `KB_MIN_SCORE` | `3.0` | Ambang relevansi. Naikkan jika AI memakai bagian yang kurang cocok; turunkan jika terlalu sering `"belum tahu"`. |
@@ -306,16 +389,25 @@ Uji kesesuaian spesifikasi (53 uji: AL0 tamu & penguncian OTP, 14 intent & amban
 
 ```text
 VTEKI_Chatbot/
-├── knowledge/                      # file knowledge NPB (otomatis diimpor saat start)
-├── frontend/
-│   ├── index.html                  # UI nasabah, tamu/WhatsApp, agen & supervisor
-│   └── ops.js                      # workspace agen, antrean handoff, tiket, analitik & QA, simulator email
+├── setup.bat · start_all.bat · run_telegram.bat   # skrip Windows: instal, jalankan web, jalankan bot
+├── PANDUAN.md                      # panduan langkah demi langkah & skenario uji
+├── knowledge/                      # 5 file knowledge NPB (otomatis diimpor saat start)
+├── frontend/                       # React + TypeScript (Vite), port 5173
+│   ├── package.json · vite.config.ts · tsconfig*.json · .env.example
+│   ├── index.html                  # entry Vite
+│   ├── src/                        # App.tsx (memuat UI lama via iframe), main.tsx, styles.css
+│   ├── public/legacy/              # UI asli: index.html (nasabah, tamu/WhatsApp, agen, supervisor),
+│   │                               #   ops.js (workspace agen, handoff, tiket, analitik & QA, email), styles.css
+│   └── run_frontend.bat            # server statis lama (port 5500)
 └── backend/
-    ├── requirements.txt
+    ├── requirements.txt · .env.example · run_backend.bat
+    ├── test_gemini.py              # cek koneksi API Gemini
+    ├── scripts/migrate_sqlite_to_postgres.py   # migrasi data SQLite → PostgreSQL
     ├── storage/                    # zona karantina & aman untuk bukti (dibuat otomatis, tidak di-commit)
-    ├── tests/                      # smoke, knowledge_switch, routing_auth, spec (LLM ditiru)
+    ├── tests/                      # smoke, knowledge_switch, routing_auth, spec (LLM ditiru; _pg.py = schema sementara)
     └── app/
-        ├── main.py                 # REST API inti: auth, sesi tamu, chat multi-kanal & Telegram, knowledge, admin
+        ├── main.py                 # REST API inti: auth, sesi tamu, chat multi-kanal, knowledge, admin
+        ├── telegram_bot.py         # bot Telegram (long polling) + jembatan balasan agen
         ├── routes_ops.py           # tiket, handoff, Copilot, bukti, email, analitik, QA
         ├── agent.py                # LangGraph: Router Agent + FAQ/Account/Card/Dispute agent
         ├── taxonomy.py             # 14 intent, keyakinan, sentimen/urgensi, ekstraksi parameter
@@ -372,3 +464,4 @@ Endpoint lama tetap tersedia. Dokumentasi interaktif: `http://127.0.0.1:8000/doc
 - Pada free tier Gemini, data input dapat dipakai Google untuk peningkatan produk — jangan masukkan data nasabah asli.
 - Sebelum produksi: HTTPS, ganti akun demo, secret manager, kebijakan retensi data, rate limiter & antrean terdistribusi (Redis/Celery), dan pemindai ClamAV sungguhan (pemindai bawaan hanya cadangan untuk prototipe).
 - Ringkasan handoff disusun berbasis aturan agar cepat & hemat kuota; ringkasan LLM tersedia lewat tombol *Draf Copilot*.
+- Frontend React baru sebatas pembungkus (iframe) UI lama; komponen React murni belum dibuat.
